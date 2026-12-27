@@ -10,6 +10,21 @@ Build your own custom recovery for Redmi Pad SE (aka xun).
 - [X] Touchscreen
 - [X] Vibration (does not have)
 - [X] Backup and Restore
+- [X] Dual Boot Partition Manager (Advanced -> Dual Boot, see below)
+
+# Dual Boot Partition Manager
+Shrinks the Android `userdata` partition and carves a single `Linux`
+GPT partition out of the reclaimed space, formatted ext4. No ESP or
+Windows partitions are created, and no other partition is touched.
+
+- Backend script: `recovery/root/sbin/dualboot_partman.sh`
+- GUI pages: `recovery/root/twres/dualboot.xml`
+- Full explanation, build requirements and the two-line upstream theme
+  wiring that's still needed outside this repo: `recovery/dualboot/README.md`
+
+**This erases Android userdata.** The GUI requires an explicit
+confirmation before applying, and backs up the GPT first, but there is
+no way to recover the erased userdata afterwards.
 
 # Notes
 Tell me

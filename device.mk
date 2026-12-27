@@ -50,7 +50,16 @@ TARGET_RECOVERY_DEVICE_MODULES += \
     libnetutils \
     libxml2 \
     vendor.display.config@1.0 \
-    vendor.display.config@2.0
+    vendor.display.config@2.0 \
+    sgdisk
+
+# sgdisk is required by the Advanced -> Dual Boot partition manager
+# (recovery/root/sbin/dualboot_partman.sh) to read and modify the eMMC
+# GPT by partition name. Harmless no-op if the OrangeFox/TWRP build
+# already bundles it. F2FS/ext4 mkfs and e2fsck tools are intentionally
+# NOT added here - the build already ships make_f2fs and mkfs.ext4/
+# mke2fs for its own Wipe/Change-File-System features, and the dual
+# boot script reuses those instead of adding duplicates.
 
 RECOVERY_LIBRARY_SOURCE_FILES += \
     $(TARGET_OUT_SHARED_LIBRARIES)/android.hidl.allocator@1.0.so \

@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright (C) 2026 The dualTWRP Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Dual Boot Partition Manager - GUI pages for xun (Redmi Pad SE).
+
+  This file is a standalone, includable page-set in the standard
+  TWRP/OrangeFox GUI XML format. It is NOT wired into the Advanced menu
+  by itself: this device tree (recovery/root/twres) only overlays the
+  stock OrangeFox/TWRP theme, it does not contain that theme's root
+  ui.xml/advanced.xml (those live in vendor/orangefox or
+  bootable/recovery, which are not part of this repository and are not
+  attached to this session).
+
+  To finish wiring this up, two one-line changes are needed in the
+  theme source that this device's TW_THEME=landscape_hdpi build pulls
+  in:
+
+    1. In the file that lists included page-sets (commonly ui.xml),
+       add:
+         <xml name="dualboot" source="dualboot"/>
+
+    2. In the Advanced page's button list (commonly advanced.xml),
+       add a button that jumps to this page-set's entry point:
+         <object type="button">
+           <condition var1="tw_busy" var2="0"/>
+           <image resource="advanced"/>
+           <text>Dual Boot</text>
+           <actions>
+             <action function="page">dualboot_warning</action>
+           </actions>
+         </object>
+
+  See recovery/dualboot/README.md for the full explanation and the
+  backend script at recovery/root/sbin/dualboot_partman.sh for the
+  actual partitioning logic this UI drives.
+-->
+<recovery>
+  <templates>
+    <template name="dualboot_header">
+      <object type="text">
+        <font resource="font"/>
+        <color>%tw_color_text%</color>
+        <placement x="2%" y="3%"/>
+        <text>Dual Boot Partition Manager</text>
+      </object>
+    </template>
+  </templates>
+
+  <pages>
+
+    <!-- Entry point: explicit destructive-operation warning. -->
+    <page name="dualboot_warning">
+      <template name="dualboot_header"/>
+      <object type="text" color="warning">
+        <placement x="4%" y="15%" w="92%"/>
+        <text>WARNING
+
+Setting up Dual Boot will ERASE Android's userdata partition
+(all apps, accounts and internal storage on this device).
+
+A new partition named "Linux" will be created from the space you
+give up. The GPT partition table will be backed up first, but this
+is still a destructive operation. Make a full backup before
+continuing.</text>
+      </object>
+      <object type="button">
+        <placement x="4%" y="85%" w="40%" h="8%"/>
+        <text>Cancel</text>
+        <actions>
+          <action function="page">advanced</action>
+        </actions>
+      </object>
+      <object type="button">
+        <placement x="56%" y="85%" w="40%" h="8%"/>
+        <text>I understand, continue</text>
+        <actions>
+          <action function="set">tw_dualboot_linux_mb=8192</action>
+          <action function="page">dualboot_main</action>
+        </actions>
+      </object>
+    </page>
+
+    <!-- Detection + size selection. -->
+    <page name="dualboot_main">
+      <template name="dualboot_header"/>
+
+      <object type="console" allowskip="1">
+        <placement x="4%" y="14%" w="92%" h="30%"/>
+        <text>Detecting eMMC device and partitions...</text>
+        <actions>
+          <action function="run_program">/sbin/dualboot_partman.sh, detect</action>
+        </actions>
+      </object>
+
+      <object type="text">
+        <placement x="4%" y="48%"/>
+        <text>Linux partition size (MB):</text>
+      </object>
+      <object type="text">
+        <placement x="45%" y="48%"/>
+        <text>%tw_dualboot_linux_mb%</text>
+      </object>
+      <object type="button">
+        <placement x="65%" y="46%" w="30%" h="7%"/>
+        <text>Change size</text>
+        <actions>
+          <action function="page">dualboot_keyboard</action>
+        </actions>
+      </object>
+
+      <object type="button">
+        <placement x="4%" y="85%" w="40%" h="8%"/>
+        <text>Back</text>
+        <actions>
+          <action function="page">dualboot_warning</action>
+        </actions>
+      </object>
+      <object type="button">
+        <placement x="56%" y="85%" w="40%" h="8%"/>
+        <text>Preview changes</text>
+        <actions>
+          <action function="page">dualboot_preview</action>
+        </actions>
+      </object>
+    </page>
+
+    <!-- Free-form numeric entry for the Linux partition size. -->
+    <page name="dualboot_keyboard">
+      <object type="keyboard">
+        <highlightcolor>%tw_color_highlight%</highlightcolor>
+        <action function="set">tw_dualboot_linux_mb</action>
+        <input>
+          <field resource="input" numbersonly="1" minlen="3" maxlen="7">tw_dualboot_linux_mb</field>
+        </input>
+        <action function="page">dualboot_main</action>
+      </object>
+    </page>
+
+    <!-- Before/after preview, validation, GPT backup happens on apply only. -->
+    <page name="dualboot_preview">
+      <template name="dualboot_header"/>
+
+      <object type="console" allowskip="1">
+        <placement x="4%" y="14%" w="92%" h="55%"/>
+        <text>Building preview...</text>
+        <actions>
+          <action function="run_program">/sbin/dualboot_partman.sh, validate, %tw_dualboot_linux_mb%</action>
+          <action function="run_program">/sbin/dualboot_partman.sh, preview, %tw_dualboot_linux_mb%</action>
+        </actions>
+      </object>
+
+      <object type="button">
+        <placement x="4%" y="85%" w="40%" h="8%"/>
+        <text>Back</text>
+        <actions>
+          <action function="page">dualboot_main</action>
+        </actions>
+      </object>
+      <object type="button" color="warning">
+        <placement x="56%" y="85%" w="40%" h="8%"/>
+        <text>Apply (erases userdata)</text>
+        <actions>
+          <action function="page">dualboot_confirm</action>
+        </actions>
+      </object>
+    </page>
+
+    <!-- Final, explicit, un-skippable destructive confirmation. -->
+    <page name="dualboot_confirm">
+      <template name="dualboot_header"/>
+      <object type="text" color="warning">
+        <placement x="4%" y="20%" w="92%"/>
+        <text>Last chance: continuing will ERASE Android userdata and
+create a new "Linux" partition using the size you chose.
+
+This cannot be undone from this screen. A GPT backup will be
+written to /sdcard (or /tmp if /sdcard is unavailable) before any
+change is made.</text>
+      </object>
+      <object type="button">
+        <placement x="4%" y="85%" w="40%" h="8%"/>
+        <text>Cancel</text>
+        <actions>
+          <action function="page">dualboot_preview</action>
+        </actions>
+      </object>
+      <object type="button" color="warning">
+        <placement x="56%" y="85%" w="40%" h="8%"/>
+        <text>Erase and apply</text>
+        <actions>
+          <action function="page">dualboot_apply</action>
+        </actions>
+      </object>
+    </page>
+
+    <!-- Runs the actual repartition + format; shows live log. -->
+    <page name="dualboot_apply">
+      <template name="dualboot_header"/>
+
+      <object type="console" allowskip="0">
+        <placement x="4%" y="14%" w="92%" h="65%"/>
+        <text>Applying dual boot layout, do not remove power...</text>
+        <actions>
+          <action function="run_program">/sbin/dualboot_partman.sh, apply, %tw_dualboot_linux_mb%, --confirm, I_UNDERSTAND_DATA_LOSS</action>
+        </actions>
+      </object>
+
+      <object type="button">
+        <placement x="30%" y="85%" w="40%" h="8%"/>
+        <text>Done</text>
+        <actions>
+          <action function="page">advanced</action>
+        </actions>
+      </object>
+    </page>
+
+  </pages>
+</recovery>
