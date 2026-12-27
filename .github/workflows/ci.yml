@@ -6,6 +6,21 @@ on:
   pull_request:
     branches: ["**"]
   workflow_dispatch:
+    inputs:
+      flavor:
+        description: "Which product to build"
+        type: choice
+        options: [twrp, orangefox]
+        default: twrp
+      build_target:
+        description: "mka target"
+        type: choice
+        options: [recoveryimage, bootimage, vendorbootimage]
+        default: recoveryimage
+      manifest_branch:
+        description: "Manifest branch to repo init (TWRP minimal manifest branch, or OrangeFox fox_* branch if flavor=orangefox)"
+        type: string
+        default: twrp-12.1
 
 jobs:
   lint:
@@ -53,3 +68,95 @@ jobs:
           set -e
           find . -name "*.sh" -not -path "./.git/*" -print0 \
             | xargs -0 -r -I{} sh -n "{}"
+
+  build:
+    name: Build recovery (${{ github.event.inputs.flavor }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: lint
+    runs-on: namespace-profile-workshop
+    # Prebuilt Android/AOSP build environment: Java, repo, build-essential,
+    # 32-bit libs, ccache, etc. already installed so each run doesn't spend
+    # 10+ minutes on apt installs. Swap this image if your org mirrors a
+    # different one; nothing else in this job depends on its name.
+    container:
+      image: mingc/android-build-box:latest
+    timeout-minutes: 360
+    env:
+      DEVICE: xun
+      DEVICE_PATH: device/xiaomi/xun
+      BUILD_DIR: /opt/android-src
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+        with:
+          path: device-tree
+
+      - name: Configure git identity for repo sync
+        run: |
+          git config --global user.name "${{ github.actor }}"
+          git config --global user.email "${{ github.actor }}@users.noreply.github.com"
+          git config --global color.ui false
+
+      - name: repo init
+        run: |
+          set -e
+          mkdir -p "$BUILD_DIR"
+          cd "$BUILD_DIR"
+          MANIFEST_BRANCH="${{ github.event.inputs.manifest_branch }}"
+          if [ "${{ github.event.inputs.flavor }}" = "orangefox" ]; then
+            MANIFEST_URL="https://gitlab.com/OrangeFox/sync/manifest.git"
+            # OrangeFox manifest branches are named fox_<android-base>, e.g.
+            # fox_12.1 - translate a plain "twrp-12.1"/"12.1" style input.
+            case "$MANIFEST_BRANCH" in
+              fox_*) : ;;
+              twrp-*) MANIFEST_BRANCH="fox_${MANIFEST_BRANCH#twrp-}" ;;
+              *) MANIFEST_BRANCH="fox_${MANIFEST_BRANCH}" ;;
+            esac
+          else
+            MANIFEST_URL="https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git"
+          fi
+          echo "MANIFEST_URL=$MANIFEST_URL" >> "$GITHUB_ENV"
+          echo "MANIFEST_BRANCH=$MANIFEST_BRANCH" >> "$GITHUB_ENV"
+          repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" --depth=1 --git-lfs
+
+      - name: repo sync
+        run: |
+          set -e
+          cd "$BUILD_DIR"
+          repo sync -j"$(nproc)" --force-sync --no-clone-bundle --no-tags --optimized-fetch
+
+      - name: Drop the device tree into the source tree
+        run: |
+          set -e
+          cd "$BUILD_DIR"
+          rm -rf "$DEVICE_PATH"
+          mkdir -p "$(dirname "$DEVICE_PATH")"
+          cp -a "$GITHUB_WORKSPACE/device-tree" "$DEVICE_PATH"
+          rm -rf "$DEVICE_PATH/.git"
+          echo "Device tree commit: $(git -C "$GITHUB_WORKSPACE/device-tree" rev-parse --short HEAD)"
+
+      - name: Build
+        run: |
+          set -e
+          cd "$BUILD_DIR"
+          source build/envsetup.sh
+          export ALLOW_MISSING_DEPENDENCIES=true
+          lunch "${{ github.event.inputs.flavor }}_${DEVICE}-eng"
+          mka "${{ github.event.inputs.build_target }}" -j"$(nproc)"
+
+      - name: Collect output
+        run: |
+          set -e
+          OUT_DIR="$BUILD_DIR/out/target/product/$DEVICE"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          find "$OUT_DIR" -maxdepth 1 \( -name "*.img" -o -iname "*orangefox*.zip" -o -iname "*twrp*.zip" \) \
+            -exec cp -v {} "$GITHUB_WORKSPACE/artifacts/" \;
+          ls -la "$GITHUB_WORKSPACE/artifacts"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.inputs.flavor }}-${{ env.DEVICE }}-${{ github.event.inputs.build_target }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 14
