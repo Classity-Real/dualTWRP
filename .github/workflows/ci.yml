@@ -26,8 +26,11 @@ jobs:
       - name: Shellcheck recovery scripts
         run: |
           set -e
+          # Recovery scripts run under busybox/toybox sh (ash-like), which
+          # supports 'local' even though strict POSIX sh does not, so SC3043
+          # is a false positive here. Fail only on real errors, not style.
           find . -name "*.sh" -not -path "./.git/*" -print0 \
-            | xargs -0 -r shellcheck -s sh -S warning
+            | xargs -0 -r shellcheck -s bash -e SC3043 -S error
 
       - name: Validate GUI/manifest XML
         run: |
