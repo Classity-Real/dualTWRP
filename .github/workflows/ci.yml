@@ -10,7 +10,7 @@ on:
 jobs:
   lint:
     name: Lint device tree
-    runs-on: [self-hosted, namespace-profile-workshop]
+    runs-on: namespace-profile-workshop
     steps:
       - name: Checkout
         uses: actions/checkout@v4
